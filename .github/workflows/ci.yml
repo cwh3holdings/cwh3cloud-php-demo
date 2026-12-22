@@ -1,0 +1,83 @@
+name: CI
+
+on:
+    push:
+        branches: [main]
+    pull_request:
+
+permissions:
+    contents: read
+
+concurrency:
+    group: ${{ github.workflow }}-${{ github.ref }}
+    cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+    php:
+        name: PHP
+        runs-on: ubuntu-24.04
+        services:
+            postgres:
+                image: postgres:16-alpine
+                env:
+                    POSTGRES_PASSWORD: password
+                    POSTGRES_DB: cwh3cloud_php_demo_test
+                ports:
+                    - 5432:5432
+                options: >-
+                    --health-cmd "pg_isready -U postgres"
+                    --health-interval 5s
+                    --health-timeout 5s
+                    --health-retries 10
+        env:
+            DB_USERNAME: postgres
+            DB_PASSWORD: password
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            # The same PHP version and extensions as build.yml, so the tests run on what the server has.
+            - uses: shivammathur/setup-php@v2
+              with:
+                  php-version: '8.5'
+                  extensions: >-
+                      none, bcmath, calendar, ctype, curl, dom, exif, ffi, fileinfo, ftp, gd, gettext, iconv, intl,
+                      mbstring, opcache, pdo, pdo_pgsql, pgsql, phar, posix, readline, shmop, simplexml, sockets,
+                      sodium, sysvmsg, sysvsem, sysvshm, tokenizer, xml, xmlreader, xmlwriter, xsl, zip
+                  tools: composer:v2
+                  coverage: none
+
+            - name: Install dependencies
+              run: composer install --no-interaction --no-progress --prefer-dist
+
+            - name: Check formatting
+              run: vendor/bin/pint --test
+
+            - name: Test
+              run: |
+                  cp .env.example .env
+                  php artisan key:generate
+                  php artisan test
+
+    frontend:
+        name: Frontend
+        runs-on: ubuntu-24.04
+        steps:
+            - uses: actions/checkout@v7
+              with:
+                  persist-credentials: false
+
+            - uses: actions/setup-node@v7
+              with:
+                  node-version: 26
+                  cache: npm
+
+            - name: Install dependencies
+              run: npm ci
+
+            - name: Typecheck
+              run: npm run types:check
+
+            - name: Build assets
+              run: npm run build

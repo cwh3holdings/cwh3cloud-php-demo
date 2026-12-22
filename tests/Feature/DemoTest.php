@@ -1,0 +1,221 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Enums\DemoEventKind;
+use App\Jobs\DemoJob;
+use App\Models\DemoEvent;
+use App\Models\User;
+use App\Support\NotesFile;
+use Illuminate\Console\Scheduling\Schedule;
+use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Queue;
+use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Sleep;
+use Inertia\Testing\AssertableInertia as Assert;
+use Mockery;
+use RuntimeException;
+use Tests\TestCase;
+
+class DemoTest extends TestCase
+{
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        Storage::fake('local');
+        $this->actingAs(User::factory()->create())->from('/');
+    }
+
+    public function test_adding_a_row_saves_it_and_shows_it(): void
+    {
+        $this->post('/demo/visits')->assertRedirect('/');
+
+        $this->assertDatabaseCount('demo_events', 1);
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('visits', 1)
+            ->where('status', 'Added a row to the database.'));
+    }
+
+    public function test_the_queue_buttons_queue_a_job(): void
+    {
+        Queue::fake();
+
+        $this->post('/demo/jobs')->assertRedirect('/');
+        $this->post('/demo/jobs/failing')->assertRedirect('/');
+
+        Queue::assertPushedTimes(DemoJob::class, 2);
+        Queue::assertPushed(DemoJob::class, fn (DemoJob $job) => ! $job->shouldFail);
+        Queue::assertPushed(DemoJob::class, fn (DemoJob $job) => $job->shouldFail);
+    }
+
+    public function test_the_worker_runs_both_jobs_and_the_page_counts_them(): void
+    {
+        Sleep::fake();
+        config(['queue.default' => 'database']);
+
+        $this->post('/demo/jobs');
+        $this->post('/demo/jobs/failing');
+        $this->assertPage(fn (Assert $page) => $page->where('jobs_waiting', 2));
+
+        $this->artisan('queue:work', ['--stop-when-empty' => true])->assertSuccessful();
+
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('jobs_waiting', 0)
+            ->where('jobs_succeeded', 1)
+            ->where('jobs_failed', 1)
+            ->whereNot('last_job_at', null));
+    }
+
+    public function test_the_failing_demo_job_fails(): void
+    {
+        $this->assertThrows(fn () => DemoJob::dispatchSync(shouldFail: true), RuntimeException::class);
+
+        $this->assertDatabaseCount('demo_events', 0);
+    }
+
+    public function test_the_error_button_answers_with_a_server_error(): void
+    {
+        config(['app.debug' => false]);
+
+        $this->post('/demo/failures')
+            ->assertServerError()
+            ->assertInertia(fn (Assert $page) => $page->component('Error')->where('error.status', 500)->etc());
+    }
+
+    public function test_the_log_button_comes_back_to_the_page(): void
+    {
+        $this->post('/demo/log-entries')->assertRedirect('/');
+    }
+
+    public function test_the_page_says_the_scheduler_is_running_after_a_recent_run(): void
+    {
+        $this->runScheduledTask('record-heartbeat');
+
+        // One late or missed run isn't reported as stopped.
+        $this->travel(110)->seconds();
+
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('scheduler.state', 'running')
+            ->where('scheduler.runs', 1));
+    }
+
+    public function test_the_page_says_the_scheduler_stopped_when_runs_are_missing(): void
+    {
+        $this->freezeSecond();
+        $lastRunAt = now()->toISOString();
+        $this->runScheduledTask('record-heartbeat');
+
+        $this->travel(3)->minutes();
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('scheduler.state', 'stopped')
+            ->where('scheduler.last_run_at', $lastRunAt)
+            ->where('scheduler.seconds_since_last_run', 180));
+
+        $this->runScheduledTask('record-heartbeat');
+        $this->assertPage(fn (Assert $page) => $page->where('scheduler.state', 'running'));
+    }
+
+    public function test_the_page_says_the_scheduler_never_ran(): void
+    {
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('scheduler.state', 'never_run')
+            ->where('scheduler.runs', 0)
+            ->where('scheduler.last_run_at', null));
+    }
+
+    public function test_pruning_deletes_only_rows_older_than_a_week(): void
+    {
+        $this->travel(-8)->days();
+        DemoEvent::record(DemoEventKind::Visit);
+        $this->travelBack();
+        $recent = DemoEvent::record(DemoEventKind::Heartbeat);
+
+        $this->runScheduledTask('prune-demo-events');
+
+        $this->assertDatabaseCount('demo_events', 1);
+        $this->assertModelExists($recent);
+    }
+
+    public function test_the_storage_button_writes_a_readable_time(): void
+    {
+        $this->post('/demo/storage-notes')->assertRedirect('/');
+
+        $summary = (new NotesFile(Storage::disk('local')))->summary();
+        $this->assertSame(1, $summary['lines']);
+        $this->assertMatchesRegularExpression('/^Written at \d{4}-\d\d-\d\d \d\d:\d\d:\d\d UTC$/', $summary['last_line']);
+    }
+
+    public function test_the_storage_file_keeps_only_its_last_lines(): void
+    {
+        $disk = Storage::disk('local');
+        $disk->put(NotesFile::PATH, implode("\n", range(1, 50))."\n");
+
+        (new NotesFile($disk))->append();
+
+        $this->assertSame(50, (new NotesFile($disk))->summary()['lines']);
+        $this->assertStringStartsWith("2\n", $disk->get(NotesFile::PATH));
+    }
+
+    public function test_the_bucket_card_says_storage_is_not_set_up(): void
+    {
+        $s3 = Storage::fake('s3');
+
+        $this->assertPage(fn (Assert $page) => $page->where('bucket.is_set_up', false));
+        $this->post('/demo/bucket-notes')->assertRedirect('/');
+
+        $s3->assertMissing(NotesFile::PATH);
+    }
+
+    public function test_the_bucket_button_writes_to_the_s3_disk(): void
+    {
+        $s3 = Storage::fake('s3');
+        config(['filesystems.default' => 's3', 'filesystems.disks.s3.bucket' => 'demo-bucket']);
+
+        $this->post('/demo/bucket-notes')->assertRedirect('/');
+
+        $s3->assertExists(NotesFile::PATH);
+        Storage::disk('local')->assertMissing(NotesFile::PATH);
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('bucket.is_set_up', true)
+            ->where('bucket.bucket', 'demo-bucket')
+            ->where('bucket.lines', 1)
+            ->where('bucket.problem', null));
+    }
+
+    public function test_the_page_still_works_when_the_bucket_cant_be_read(): void
+    {
+        config(['filesystems.default' => 's3']);
+        $s3 = Mockery::mock(Filesystem::class);
+        $s3->shouldReceive('exists')->andThrow(new RuntimeException('Access denied'));
+        Storage::set('s3', $s3);
+
+        $this->post('/demo/bucket-notes')
+            ->assertRedirect('/')
+            ->assertSessionHas('status', "Couldn't write to the S3 bucket. The Site's log says why.");
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('bucket.problem', "The bucket couldn't be read. The Site's log says why."));
+    }
+
+    public function test_the_buttons_are_limited(): void
+    {
+        foreach (range(1, 10) as $ignored) {
+            $this->post('/demo/visits')->assertRedirect('/');
+        }
+
+        $this->post('/demo/visits')->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->assertDatabaseCount('demo_events', 10);
+    }
+
+    private function assertPage(callable $check): void
+    {
+        $this->get('/')->assertOk()->assertInertia(fn (Assert $page) => $check($page)->etc());
+    }
+
+    private function runScheduledTask(string $name): void
+    {
+        $task = collect($this->app->make(Schedule::class)->events())
+            ->sole(fn ($event) => $event->description === $name);
+        $task->run($this->app);
+    }
+}
