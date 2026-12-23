@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Support\DemoMail;
+use App\Support\RefusedBySandbox;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Throwable;
@@ -20,6 +21,10 @@ class DemoEmailController extends Controller
 
         try {
             $mail->sendTo($request->user());
+        } catch (RefusedBySandbox $e) {
+            report($e);
+
+            return back()->with('status', 'Amazon SES refused the email, because your AWS account is still in its sandbox.');
         } catch (Throwable $e) {
             report($e);
 
