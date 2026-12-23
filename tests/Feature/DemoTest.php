@@ -386,6 +386,10 @@ class DemoTest extends TestCase
         }
 
         $this->post('/demo/visits')->assertTooManyRequests()->assertHeader('Retry-After');
+        $this->withHeader('X-Inertia', 'true')
+            ->post('/demo/visits')
+            ->assertRedirect('/')
+            ->assertSessionHas('status', 'That was a lot of button presses. Wait a minute, then try again.');
         $this->assertDatabaseCount('demo_events', 10);
     }
 

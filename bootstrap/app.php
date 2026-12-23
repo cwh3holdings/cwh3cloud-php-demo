@@ -30,6 +30,11 @@ return Application::configure(basePath: dirname(__DIR__))
                 return back()->with('status', 'The page was open too long, so nothing was done. Try again.');
             }
 
+            // A button on the demo page says so in its own card, instead of leaving the page...
+            if ($status === 429 && $request->is('demo/*') && $request->header('X-Inertia')) {
+                return back(303)->with('status', 'That was a lot of button presses. Wait a minute, then try again.');
+            }
+
             // Laravel's own error page says more while developing...
             if ($status < 400 || $request->expectsJson() || (config('app.debug') && $status === 500)) {
                 return $response;

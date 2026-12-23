@@ -22,8 +22,8 @@ class HomeController extends Controller
     /**
      * Shows the demo page with what each feature has done so far.
      *
-     * Everything is a closure, so the page's regular scheduler and queue checks read only their
-     * own rows, not the S3 bucket.
+     * Everything is a closure, so a button and the page's regular checks read only what they ask
+     * for, not the S3 bucket each time.
      */
     public function __invoke(
         Request $request,
