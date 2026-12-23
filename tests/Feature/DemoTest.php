@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Enums\DemoEventKind;
+use App\Events\DemoUpdateSent;
 use App\Jobs\DemoJob;
 use App\Mail\DemoEmail;
 use App\Models\DemoEvent;
@@ -10,6 +11,8 @@ use App\Models\User;
 use App\Support\NotesFile;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
@@ -316,6 +319,66 @@ class DemoTest extends TestCase
         $this->assertPage(fn (Assert $page) => $page->where('email.refused_by_sandbox', false));
     }
 
+    public function test_the_realtime_button_sends_nothing_until_realtime_is_on(): void
+    {
+        Event::fake([DemoUpdateSent::class]);
+
+        $this->assertPage(fn (Assert $page) => $page->where('realtime.is_set_up', false));
+        $this->post('/demo/live-updates')->assertRedirect('/');
+
+        Event::assertNotDispatched(DemoUpdateSent::class);
+    }
+
+    public function test_the_realtime_button_sends_an_update_on_the_private_channel(): void
+    {
+        $this->turnOnRealtime();
+        Event::fake([DemoUpdateSent::class]);
+
+        $this->post('/demo/live-updates')
+            ->assertRedirect('/')
+            ->assertSessionHas('status', 'Sent a live update to every open demo page.');
+
+        Event::assertDispatched(DemoUpdateSent::class, fn (DemoUpdateSent $event) => $event->broadcastOn()->name === 'private-demo-updates');
+    }
+
+    public function test_the_page_gives_the_browser_the_reverb_key_but_never_the_secret(): void
+    {
+        $this->turnOnRealtime();
+
+        $this->get('/')
+            ->assertDontSee('demo-reverb-secret')
+            ->assertInertia(fn (Assert $page) => $page
+                ->where('realtime', [
+                    'is_set_up' => true,
+                    'key' => 'demo-reverb-key',
+                    'endpoint' => 'https://demo.example.com:443',
+                ])
+                ->etc());
+    }
+
+    public function test_an_update_reverb_doesnt_take_is_explained(): void
+    {
+        // Nothing listens on this port.
+        $this->turnOnRealtime(['host' => '127.0.0.1', 'port' => 9, 'scheme' => 'http', 'useTLS' => false]);
+
+        $this->post('/demo/live-updates')
+            ->assertRedirect('/')
+            ->assertSessionHas('status', "Couldn't send the live update. The Site's log says why.");
+    }
+
+    public function test_only_signed_in_people_can_listen_to_live_updates(): void
+    {
+        $this->turnOnRealtime();
+        // Channels are registered on the connection that was the default when the app started.
+        require base_path('routes/channels.php');
+        $listen = ['channel_name' => 'private-demo-updates', 'socket_id' => '123.456'];
+
+        $this->post('/broadcasting/auth', $listen)->assertOk()->assertJsonStructure(['auth']);
+
+        Auth::logout();
+        $this->post('/broadcasting/auth', $listen)->assertForbidden();
+    }
+
     public function test_the_buttons_are_limited(): void
     {
         foreach (range(1, 10) as $ignored) {
@@ -324,6 +387,23 @@ class DemoTest extends TestCase
 
         $this->post('/demo/visits')->assertTooManyRequests()->assertHeader('Retry-After');
         $this->assertDatabaseCount('demo_events', 10);
+    }
+
+    /**
+     * @param  array{host?: string, port?: int, scheme?: string, useTLS?: bool}  $options
+     */
+    private function turnOnRealtime(array $options = []): void
+    {
+        config([
+            'broadcasting.default' => 'reverb',
+            'broadcasting.connections.reverb' => [
+                'driver' => 'reverb',
+                'key' => 'demo-reverb-key',
+                'secret' => 'demo-reverb-secret',
+                'app_id' => '123456',
+                'options' => $options + ['host' => 'demo.example.com', 'port' => 443, 'scheme' => 'https', 'useTLS' => true],
+            ],
+        ]);
     }
 
     private function assertPage(callable $check): void

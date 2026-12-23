@@ -7,6 +7,7 @@ use App\Models\DemoEvent;
 use App\Support\BucketNotes;
 use App\Support\CdnPicture;
 use App\Support\DemoMail;
+use App\Support\LiveUpdates;
 use App\Support\NotesFile;
 use App\Support\SchedulerStatus;
 use Illuminate\Http\Request;
@@ -30,6 +31,7 @@ class HomeController extends Controller
         BucketNotes $bucket,
         CdnPicture $cdn,
         DemoMail $email,
+        LiveUpdates $updates,
     ): Response {
         return Inertia::render('Demo', [
             'signed_in_as' => fn () => $request->user()?->email,
@@ -50,6 +52,7 @@ class HomeController extends Controller
             'bucket' => fn () => $bucket->summary(),
             'cdn' => fn () => $cdn->summary(),
             'email' => fn () => $email->summary(),
+            'realtime' => fn () => $updates->summary(),
         ]);
     }
 

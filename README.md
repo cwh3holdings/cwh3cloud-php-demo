@@ -1,6 +1,6 @@
 # cwh3cloud-php-demo
 
-Demo Laravel PHP app to test CWH3 Cloud. It does the same things as the Laravel Rust demo, [cwh3cloud-rs-demo](https://github.com/cwh3holdings/cwh3cloud-rs-demo): deployments, environment, database, queue, scheduler, S3 storage, CDN, email, local files, logs and failed requests, each on its own card.
+Demo Laravel PHP app to test CWH3 Cloud. It does the same things as the Laravel Rust demo, [cwh3cloud-rs-demo](https://github.com/cwh3holdings/cwh3cloud-rs-demo): deployments, environment, database, queue, scheduler, S3 storage, CDN, email, live updates, local files, logs and failed requests, each on its own card.
 
 ## How it deploys
 
