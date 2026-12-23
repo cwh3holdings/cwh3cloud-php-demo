@@ -1,5 +1,5 @@
 import { Head, router, usePage, usePoll } from '@inertiajs/react';
-import { useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 
 interface Scheduler {
     state: 'running' | 'stopped' | 'never_run';
@@ -49,6 +49,8 @@ interface Props {
     cdn: Cdn;
     email: Email;
 }
+
+const QUEUE_PROPS = ['jobs_succeeded', 'last_job_at', 'jobs_waiting', 'jobs_failed'];
 
 interface Shared {
     name: string;
@@ -251,8 +253,18 @@ function Button({ url, children, danger }: { url: string; children: ReactNode; d
 
 export default function Demo(props: Props) {
     const { name, status } = usePage<Shared>().props;
-    // An open page would otherwise keep saying "Running" after the scheduler stops.
-    usePoll(30_000, { only: ['scheduler'] });
+    const hasWaitingJobs = props.jobs_waiting > 0;
+    // An open page would otherwise keep showing an old state of the scheduler and the queue.
+    usePoll(15_000, { only: ['scheduler', ...QUEUE_PROPS] });
+    // While jobs wait or run, check often enough to show them finish.
+    const { start, stop } = usePoll(2_000, { only: QUEUE_PROPS }, { autoStart: false });
+    useEffect(() => {
+        if (hasWaitingJobs) {
+            start();
+        } else {
+            stop();
+        }
+    }, [hasWaitingJobs, start, stop]);
     const commit = props.build?.commit?.slice(0, 12);
 
     return (
