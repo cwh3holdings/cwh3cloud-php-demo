@@ -5,6 +5,8 @@ namespace App\Http\Controllers;
 use App\Enums\DemoEventKind;
 use App\Models\DemoEvent;
 use App\Support\BucketNotes;
+use App\Support\CdnPicture;
+use App\Support\DemoMail;
 use App\Support\NotesFile;
 use App\Support\SchedulerStatus;
 use Illuminate\Http\Request;
@@ -22,8 +24,13 @@ class HomeController extends Controller
      * Everything is a closure, so the page's scheduler check every 30 seconds reads only the
      * scheduler's rows, not the S3 bucket.
      */
-    public function __invoke(Request $request, SchedulerStatus $scheduler, BucketNotes $bucket): Response
-    {
+    public function __invoke(
+        Request $request,
+        SchedulerStatus $scheduler,
+        BucketNotes $bucket,
+        CdnPicture $cdn,
+        DemoMail $email,
+    ): Response {
         return Inertia::render('Demo', [
             'signed_in_as' => fn () => $request->user()?->email,
             'build' => fn () => $this->build(),
@@ -41,6 +48,8 @@ class HomeController extends Controller
             'jobs_failed' => fn () => DB::table('failed_jobs')->count(),
             'storage' => fn () => (new NotesFile(Storage::disk('local')))->summary(),
             'bucket' => fn () => $bucket->summary(),
+            'cdn' => fn () => $cdn->summary(),
+            'email' => fn () => $email->summary(),
         ]);
     }
 

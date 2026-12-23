@@ -25,7 +25,8 @@ class LoginTest extends TestCase
     {
         return [
             ['/demo/visits'], ['/demo/log-entries'], ['/demo/jobs'], ['/demo/jobs/failing'],
-            ['/demo/storage-notes'], ['/demo/bucket-notes'], ['/demo/failures'],
+            ['/demo/storage-notes'], ['/demo/bucket-notes'], ['/demo/cdn-pictures'],
+            ['/demo/emails'], ['/demo/failures'],
         ];
     }
 
