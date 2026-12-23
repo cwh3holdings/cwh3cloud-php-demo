@@ -18,4 +18,7 @@ enum DemoEventKind: string
 
     /** Amazon SES accepted an email from the demo page. */
     case EmailSent = 'email_sent';
+
+    /** Amazon SES refused an email because the AWS account is still in its sandbox. */
+    case EmailRefusedBySandbox = 'email_refused_by_sandbox';
 }

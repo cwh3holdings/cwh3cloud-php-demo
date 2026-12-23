@@ -286,6 +286,36 @@ class DemoTest extends TestCase
         $this->assertDatabaseCount('demo_events', 0);
     }
 
+    public function test_the_page_says_ses_is_in_its_sandbox_until_an_email_gets_through(): void
+    {
+        config(['mail.default' => 'ses']);
+        $user = User::factory()->create(['email' => 'carl@example.com']);
+        $this->actingAs($user);
+        $refusal = 'Email address is not verified. The following identities failed the check in region US-EAST-1: Carl@example.com';
+        Mail::shouldReceive('to->send')->andThrow(new RuntimeException($refusal));
+
+        $this->post('/demo/emails')
+            ->assertRedirect('/')
+            ->assertSessionHas('status', 'Amazon SES refused the email, because your AWS account is still in its sandbox.');
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('email.refused_by_sandbox', true)
+            ->where('email.sent', 0));
+
+        DemoEvent::record(DemoEventKind::EmailSent);
+        $this->assertPage(fn (Assert $page) => $page->where('email.refused_by_sandbox', false));
+    }
+
+    public function test_an_unverified_sender_isnt_blamed_on_the_sandbox(): void
+    {
+        config(['mail.default' => 'ses']);
+        Mail::shouldReceive('to->send')->andThrow(new RuntimeException(
+            'Email address is not verified. The following identities failed the check in region US-EAST-1: noreply@example.net'
+        ));
+
+        $this->post('/demo/emails')->assertSessionHas('status', "Couldn't send the email. The Site's log says why.");
+        $this->assertPage(fn (Assert $page) => $page->where('email.refused_by_sandbox', false));
+    }
+
     public function test_the_buttons_are_limited(): void
     {
         foreach (range(1, 10) as $ignored) {
