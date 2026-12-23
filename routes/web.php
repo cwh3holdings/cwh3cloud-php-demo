@@ -6,6 +6,7 @@ use App\Http\Controllers\DemoEmailController;
 use App\Http\Controllers\DemoJobController;
 use App\Http\Controllers\FailureController;
 use App\Http\Controllers\HomeController;
+use App\Http\Controllers\LiveUpdateController;
 use App\Http\Controllers\LogEntryController;
 use App\Http\Controllers\PasswordController;
 use App\Http\Controllers\SessionController;
@@ -28,6 +29,7 @@ Route::middleware('auth')->group(function () {
         Route::post('/bucket-notes', [BucketNoteController::class, 'store']);
         Route::post('/cdn-pictures', [CdnPictureController::class, 'store']);
         Route::post('/emails', [DemoEmailController::class, 'store']);
+        Route::post('/live-updates', [LiveUpdateController::class, 'store']);
         Route::post('/failures', [FailureController::class, 'store']);
     });
 });
