@@ -4,11 +4,13 @@ namespace Tests\Feature;
 
 use App\Enums\DemoEventKind;
 use App\Jobs\DemoJob;
+use App\Mail\DemoEmail;
 use App\Models\DemoEvent;
 use App\Models\User;
 use App\Support\NotesFile;
 use Illuminate\Console\Scheduling\Schedule;
 use Illuminate\Contracts\Filesystem\Filesystem;
+use Illuminate\Support\Facades\Mail;
 use Illuminate\Support\Facades\Queue;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Sleep;
@@ -195,6 +197,93 @@ class DemoTest extends TestCase
             ->assertSessionHas('status', "Couldn't write to the S3 bucket. The Site's log says why.");
         $this->assertPage(fn (Assert $page) => $page
             ->where('bucket.problem', "The bucket couldn't be read. The Site's log says why."));
+    }
+
+    public function test_the_cdn_card_says_the_cdn_is_not_set_up(): void
+    {
+        $s3 = Storage::fake('s3');
+        config(['filesystems.default' => 's3', 'filesystems.disks.s3.url' => null]);
+
+        $this->assertPage(fn (Assert $page) => $page->where('cdn.is_set_up', false));
+        $this->post('/demo/cdn-pictures')->assertRedirect('/');
+
+        $this->assertSame([], $s3->allFiles());
+    }
+
+    public function test_the_cdn_button_replaces_the_picture_with_one_under_a_new_name(): void
+    {
+        $s3 = Storage::fake('s3', ['url' => 'https://cdn.example.com']);
+        config(['filesystems.default' => 's3', 'filesystems.disks.s3.url' => 'https://cdn.example.com']);
+        $this->assertPage(fn (Assert $page) => $page->where('cdn.picture_url', null));
+
+        $this->travelTo('2026-12-23 10:00:00');
+        $this->post('/demo/cdn-pictures')->assertRedirect('/');
+        $this->travelTo('2026-12-23 10:00:05');
+        $this->post('/demo/cdn-pictures')->assertRedirect('/');
+
+        $this->assertSame(['public/demo/picture-20261223-100005.svg'], $s3->allFiles());
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('cdn.is_set_up', true)
+            ->where('cdn.base_url', 'https://cdn.example.com')
+            ->where('cdn.picture_url', 'https://cdn.example.com/public/demo/picture-20261223-100005.svg'));
+    }
+
+    public function test_the_page_still_works_when_the_cdn_folder_cant_be_read(): void
+    {
+        config(['filesystems.default' => 's3', 'filesystems.disks.s3.url' => 'https://cdn.example.com']);
+        $s3 = Mockery::mock(Filesystem::class);
+        $s3->shouldReceive('exists', 'files')->andThrow(new RuntimeException('Access denied'));
+        Storage::set('s3', $s3);
+
+        $this->post('/demo/cdn-pictures')
+            ->assertRedirect('/')
+            ->assertSessionHas('status', "Couldn't publish the picture. The Site's log says why.");
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('cdn.problem', "The bucket couldn't be read. The Site's log says why."));
+    }
+
+    public function test_the_email_button_sends_nothing_until_email_is_set_up(): void
+    {
+        Mail::fake();
+
+        $this->assertPage(fn (Assert $page) => $page->where('email.is_set_up', false));
+        $this->post('/demo/emails')->assertRedirect('/');
+
+        Mail::assertNothingOutgoing();
+        $this->assertDatabaseCount('demo_events', 0);
+    }
+
+    public function test_the_email_button_emails_only_the_signed_in_person(): void
+    {
+        Mail::fake();
+        config(['mail.default' => 'ses', 'mail.from.address' => 'noreply@example.com']);
+        $user = User::factory()->create();
+
+        $this->actingAs($user)->post('/demo/emails', ['email' => 'stranger@example.com'])->assertRedirect('/');
+
+        Mail::assertSentCount(1);
+        Mail::assertSent(DemoEmail::class, fn (DemoEmail $mail) => $mail->hasTo($user->email) && count($mail->to) === 1);
+        $this->assertPage(fn (Assert $page) => $page
+            ->where('email.is_set_up', true)
+            ->where('email.from', 'noreply@example.com')
+            ->where('email.sent', 1)
+            ->whereNot('email.last_sent_at', null));
+    }
+
+    public function test_the_demo_email_renders(): void
+    {
+        (new DemoEmail)->assertSeeInHtml('The Email Service works')->assertSeeInText('Open the demo');
+    }
+
+    public function test_a_refused_email_is_explained_and_not_counted(): void
+    {
+        config(['mail.default' => 'ses']);
+        Mail::shouldReceive('to->send')->andThrow(new RuntimeException('Email address is not verified'));
+
+        $this->post('/demo/emails')
+            ->assertRedirect('/')
+            ->assertSessionHas('status', "Couldn't send the email. The Site's log says why.");
+        $this->assertDatabaseCount('demo_events', 0);
     }
 
     public function test_the_buttons_are_limited(): void

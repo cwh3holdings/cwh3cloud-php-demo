@@ -1,6 +1,8 @@
 <?php
 
 use App\Http\Controllers\BucketNoteController;
+use App\Http\Controllers\CdnPictureController;
+use App\Http\Controllers\DemoEmailController;
 use App\Http\Controllers\DemoJobController;
 use App\Http\Controllers\FailureController;
 use App\Http\Controllers\HomeController;
@@ -24,6 +26,8 @@ Route::middleware('auth')->group(function () {
         Route::post('/jobs/failing', [DemoJobController::class, 'storeFailing']);
         Route::post('/storage-notes', [StorageNoteController::class, 'store']);
         Route::post('/bucket-notes', [BucketNoteController::class, 'store']);
+        Route::post('/cdn-pictures', [CdnPictureController::class, 'store']);
+        Route::post('/emails', [DemoEmailController::class, 'store']);
         Route::post('/failures', [FailureController::class, 'store']);
     });
 });

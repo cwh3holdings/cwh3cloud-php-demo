@@ -26,6 +26,8 @@ return [
         'key' => env('AWS_ACCESS_KEY_ID'),
         'secret' => env('AWS_SECRET_ACCESS_KEY'),
         'region' => env('AWS_DEFAULT_REGION', 'us-east-1'),
+        // The demo page waits for the answer, so it can't be allowed to take long.
+        'http' => ['connect_timeout' => 3, 'timeout' => 10],
     ],
 
     'slack' => [
