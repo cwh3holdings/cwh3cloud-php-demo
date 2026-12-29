@@ -4,7 +4,7 @@ name: Build
 on:
     push:
         # The branches Sites deploy from.
-        branches: [main]
+        branches: [claude/project-thread-gft2uq]
     workflow_dispatch:
 
 permissions:
@@ -12,4 +12,4 @@ permissions:
 
 jobs:
     build:
-        uses: cwh3holdings/cwh3cloud-rs/.github/workflows/build-php-site.yml@main
+        uses: cwh3holdings/cwh3cloud-rs/.github/workflows/build-php-site.yml@claude/project-thread-gft2uq
